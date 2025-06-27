@@ -5,6 +5,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from . import pendulum_energy
+from .pendulum_energy import NoisyPendulumEnergy
 
 logger = logging.getLogger(__file__)
 
@@ -231,6 +232,15 @@ def configure(props):
                     nn.Linear(ph_dim, 1))
         elif props["projfn"] == "ActualPendulumEnergy":
             V = pendulum_energy.pendulum_energy(n=pendulum_n)
+        elif props["projfn"] == "NoisyActualPendulumEnergy":
+            # Get noise parameters from props
+            noise_std = float(props.get("noise_std", 0.2))
+            clip_min = float(props.get("clip_min", -0.4))
+            clip_max = float(props.get("clip_max", 0.4))
+            V = NoisyPendulumEnergy(n=pendulum_n, noise_std=noise_std, 
+                                  clip_min=clip_min, clip_max=clip_max)
+            logger.info(f"Using NoisyActualPendulumEnergy with noise_std={noise_std}, "
+                       f"clip_min={clip_min}, clip_max={clip_max}")
         else:
             logger.error(f"Projected function {props['projfn']} does not exist")
 

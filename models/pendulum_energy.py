@@ -110,6 +110,35 @@ def fixvalue(n, value):
             rv[keys[i]] = value[:,i]
     return rv
 
+class NoisyPendulumEnergy(torch.nn.Module):
+    """
+    Wrapper for pendulum_energy that adds Gaussian noise to the output.
+    The noise can be optionally clipped to specified bounds.
+    """
+    def __init__(self, n=1, lengths=1, masses=1, include_gpe=True, include_ke=True,
+                 noise_std=0.2, clip_min=-0.4, clip_max=0.4):
+        super().__init__()
+        self.base_energy = pendulum_energy(n, lengths, masses, include_gpe, include_ke)
+        self.noise_std = noise_std
+        self.clip_min = clip_min
+        self.clip_max = clip_max
+        logger.info(f"Created NoisyPendulumEnergy with noise_std={noise_std}, "
+                   f"clip_min={clip_min}, clip_max={clip_max}")
+    
+    def forward(self, inp):
+        # Get base energy
+        base_energy = self.base_energy(inp)
+        
+        # Generate Gaussian noise
+        noise = torch.randn_like(base_energy) * self.noise_std
+        
+        # Clip noise if bounds are specified
+        if self.clip_min is not None or self.clip_max is not None:
+            noise = torch.clamp(noise, self.clip_min, self.clip_max)
+        
+        # Add noise to base energy
+        return base_energy + noise
+
 if __name__ == "__main__":
     n = 2
     efunc = pendulum_energy(n)
