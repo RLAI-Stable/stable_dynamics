@@ -1,20 +1,23 @@
 #!/bin/bash
 
-for ITERATION in {1..2}
+for ITERATION in {1..3}
 do
-for ALPHA in 0.000 #0.001 0.0001
+for ALPHA in 0.0 #0.001 0.0001
 do
-for INNER_EPSILON in 0.01 #0.005 0.001
+for INNER_EPSILON in 0.01 
 do
 for SMOOTH_V in 0
 do
-for REHU in 0.005 #0.001 0.0005
+for REHU in 0.005 # 0.001 0.0005
 do
-for LR in 0.01 0.001 #0.0001
+for LR in 0.0001 # 0.001 0.0005 0.01
 do
-./train_pendulum_stable stable "$1" "$ALPHA" PSD-REHU "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" &
+for BATCH_SIZE in 256 # 64 128
+do
+./train_pendulum_stable stable "$1" "$ALPHA" PSD-REHU "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" "$BATCH_SIZE" &
 done
 wait
+done
 done
 done
 done

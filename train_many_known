@@ -1,16 +1,25 @@
 #!/bin/bash
 
-for ALPHA in 0.001 #0.0001
+for ITERATION in {1..1}
 do
-for INNER_EPSILON in 0.01 # 0.005 0.001
+for ALPHA in 0.0 #0.001 0.0001
+do
+for INNER_EPSILON in 0.01 
 do
 for SMOOTH_V in 0
 do
 for REHU in 0.005 # 0.001 0.0005
 do
-./train_pendulum_stable_knownV stable "$1" "$ALPHA" IGNORE_PARAMETER "$INNER_EPSILON" "$SMOOTH_V" "$REHU" &
+for LR in 0.0001 # 0.001 0.0005 0.01
+do
+for BATCH_SIZE in 256 # 64 128
+do
+./train_pendulum_stable_knownV stable "$1" "$ALPHA" ActualPendulumEnergy "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" "$BATCH_SIZE" &
 done
 wait
+done
+done
+done
 done
 done
 done

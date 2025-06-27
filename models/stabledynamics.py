@@ -21,7 +21,7 @@ V_WRAP = False
 SCALE_FX = False
 
 class Dynamics(nn.Module):
-    def __init__(self, fhat, V, alpha=0.01):
+    def __init__(self, fhat, V, alpha=0.0):
         super().__init__()
         self.fhat = fhat
         self.V = V
@@ -34,7 +34,13 @@ class Dynamics(nn.Module):
 
         Vx = self.V(x)
         gV = torch.autograd.grad([a for a in Vx], [x], create_graph=True, only_inputs=True)[0]
-        rv = fx - gV * (F.relu((gV*fx).sum(dim=1) + self.alpha*Vx[:,0])/(gV**2).sum(dim=1))[:,None]
+        
+        # TODO: experimental, might have to switch this back
+        temp_eps = 1.0
+        numerator = (gV * fx).sum(dim=1) + self.alpha * Vx[:, 0] - temp_eps
+        correction = F.relu(numerator) / (gV**2).sum(dim=1)
+        rv = fx - gV * correction[:, None]
+        # rv = fx - gV * (F.relu((gV*fx).sum(dim=1) + self.alpha*Vx[:,0])/(gV**2).sum(dim=1))[:,None]
 
         if VERIFY:
             # Verify that rv has no positive component along gV.
@@ -48,8 +54,7 @@ class Dynamics(nn.Module):
                 err = sorted([v for v in (new_V - Vx).detach().cpu().numpy().ravel() if v > 0], reverse=True)
                 logger.warn(f"V increased by: {err[:min(5, len(err))]} (total {len(err)}; upward grad {num_violation});")
 
-            return rv
-
+        return rv
 class ICNN(nn.Module):
     def __init__(self, layer_sizes, activation=F.relu_):
         super().__init__()
@@ -185,6 +190,12 @@ def configure(props):
         logger.info(f"Scaling fx to prevent errors from too-large steps in Euler integration")
         SCALE_FX = True
 
+    # # The function to learn TODO: revert from tanh to relu or leaky relu or prelu
+    # fhat = nn.Sequential(nn.Linear(lsd, h_dim), nn.Tanh(),
+    #                     nn.Linear(h_dim, h_dim), nn.Tanh(),
+    #                     nn.Linear(h_dim, lsd))
+    
+
     # The function to learn
     fhat = nn.Sequential(nn.Linear(lsd, h_dim), nn.ReLU(),
                         nn.Linear(h_dim, h_dim), nn.ReLU(),
@@ -225,7 +236,7 @@ def configure(props):
 
     logger.info(f"Set Lyapunov function to {V} with param eps={projfn_eps}, n={pendulum_n}")
 
-    alpha = float(props["a"]) if "a" in props else 0.01
+    alpha = float(props["a"]) if "a" in props else 0
     logger.info(f"Set alpha to {alpha}")
 
     global SMOOTH_V, V_WRAP

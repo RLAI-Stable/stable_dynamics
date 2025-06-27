@@ -38,7 +38,9 @@ def main(args):
     dt_string = now.strftime("%d-%m-%Y|%H:%M:%S")
 
     cache_path = Path("pendulum-cache") / f"p-physics-{n}.npy"
-    predictions_path = Path("pendulum-cache") / f"prediction-{n}-{dt_string}.npy"
+
+    uuid = args.uuid
+    predictions_path = Path("pendulum-cache") / f"prediction-{n}-{dt_string}-{uuid}.npy"
 
     # Energy functions
     energy = pendulum_energy.pendulum_energy(n)
@@ -47,7 +49,7 @@ def main(args):
         logger.info(f"Generating trajectories for {cache_path}")
         # Initialize args.number initial positions:
         X_init = np.zeros((args.number, 2 * n)).astype(np.float32)
-        X_init[:,:] = (np.random.rand(args.number, 2*n).astype(np.float32) - 0.5) * np.pi # Pick values in range [-pi/8, pi/8] radians, radians/sec
+        X_init[:,:] = (np.random.rand(args.number, 2*n).astype(np.float32) - 0.5)  * np.pi # Pick values in range [-pi/8, pi/8] radians, radians/sec
 
         X_phy = np.zeros((args.steps, *X_init.shape), dtype=np.float32)
         X_phy[0,...] = X_init
@@ -57,7 +59,7 @@ def main(args):
             k2 = h * physics(X_phy[i-1,...] + k1/2)
             k3 = h * physics(X_phy[i-1,...] + k2/2)
             k4 = h * physics(X_phy[i-1,...] + k3)
-            X_phy[i,...] = X_phy[i-1,...] + 1/6*(k1 + 2*k2 + 2*k3 + k4)
+            X_phy[i,...] = X_phy[i-1,...] + 1/6 * (k1 + 2*k2 + 2*k3 + k4)
             assert not np.any(np.isnan(X_phy[i,...]))
 
         np.save(cache_path, X_phy)
@@ -125,6 +127,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Error of .')
     parser.add_argument('--number', type=int, default=1000, help="number of starting positions to evaluate from")
     parser.add_argument('--timestep', type=float, default=0.1, help="duration of each timestep")
+    parser.add_argument('--uuid', type=str, default="NOUUID", help="UUID of the experiment")
 
     parser.add_argument('data', type=DynamicLoad("datasets"), help='the pendulum dataset to load the simulator from')
     parser.add_argument('model', type=DynamicLoad("models"), help='model to load')

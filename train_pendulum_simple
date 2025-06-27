@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+# Generate a UUID
+UUID=$(uuidgen)
+
 N="$1"
 
 # Latent space dim:
@@ -16,15 +19,17 @@ date >> "$OUTDIR/progress.txt"
 ./.colorize ./train.py                      \
     --log-to "runs/$OUTDIR"                 \
     --batch-size 512                        \
-    --learning-rate "0.0001"                 \
-    --epochs 10000                          \
+    --learning-rate "0.001"                 \
+    --epochs 1000                          \
     --test-with "pendulum[n=$N,test]"       \
     "pendulum[n=$N]"                        \
     "$MODEL"                                \
     "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee -a "$OUTDIR/progress.txt"
 
+
 ./.colorize ./pendulum_error.py             \
+    --uuid "$UUID"                          \
     pendulum[n=$N,test]                     \
     "$MODEL"                                \
-    "$OUTDIR/checkpoint_*.pth"    \
-    1000 | tee -a "$OUTDIR/eval.txt"
+    "$OUTDIR/checkpoint_*.pth"              \
+    200 | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' |  tee -a "$OUTDIR/eval.txt" | awk -v uuid="$UUID" '{print uuid","$0}' | tee -a "$OUTDIR_CENTRAL/central_eval.txt"

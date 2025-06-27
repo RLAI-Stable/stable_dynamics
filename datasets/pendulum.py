@@ -3,9 +3,11 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from scipy.integrate import odeint
 from sympy import Dummy, lambdify, symbols
 from sympy.physics import mechanics
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
+import joblib
+import os
 
 CACHE = Path("pendulum-cache/")
 
@@ -145,16 +147,18 @@ def _redim(inp):
     vec[:,:n] = pos
     return vec
 
-NUM_EXAMPLES = lambda n: 200 * n
+NUM_EXAMPLES = lambda n: 2000 * n # TODO: revert to 2000, this is with the goal to overfit and evaluate the network
 def build(props):
     # Number of joints in the pendulum:
     n = int(props["n"]) if "n" in props else 1
     test = "test" if "test" in props else "train"
     lowenergy = False # We are avoiding low energy now
+    scaling = False # TODO: reenable
 
     pen_gen = pendulum_gradient(n)
     le_str = "-lowenergy" if lowenergy else ""
     cache_path = CACHE / f"p-{n}{le_str}-{test}.npz"
+    os.makedirs(CACHE, exist_ok=True)
     if not cache_path.exists():
         if lowenergy:
             X = np.zeros((NUM_EXAMPLES(n), 2 * n))
@@ -164,6 +168,26 @@ def build(props):
             # Pick values in range [-pi, pi] radians, radians/sec
             X = (np.random.rand(NUM_EXAMPLES(n), n * 2).astype(np.float32) - 0.5) * 2 * np.pi
         Y = pen_gen(X)
+
+        if scaling:
+            X_scaler_path = CACHE / 'X_scaler.save'
+            Y_scaler_path = CACHE / 'Y_scaler.save'
+
+            if not X_scaler_path.exists() or not Y_scaler_path.exists():
+                # TODO: for now this is acceptable since both test and train datasets have the same size. This will have to be adapted later on if we reduce the test dataset.
+
+                X_scaler = MinMaxScaler(feature_range=(-1, 1)).fit(X)
+                Y_scaler = MinMaxScaler(feature_range=(-1, 1)).fit(Y) # Experimenting with this since we use RELUs (no negative outputs - I read somewhere it helps)
+
+                joblib.dump(X_scaler, X_scaler_path)
+                joblib.dump(Y_scaler, Y_scaler_path)
+            else:
+                # Load scalers - why would we need this? if there is no data I assume there are no scalers?? TODO check this
+                X_scaler = joblib.load(X_scaler_path)
+                Y_scaler = joblib.load(Y_scaler_path)
+
+            X = X_scaler.transform(X)
+            Y = Y_scaler.transform(Y)
 
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         np.savez(cache_path, X=X, Y=Y)
