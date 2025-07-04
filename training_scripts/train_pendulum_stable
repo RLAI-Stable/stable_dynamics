@@ -20,7 +20,9 @@ LSD=$(( 2 * N ))
 OUTDIR="experiments/pendulum-${EXP_ID}/${N}_${ALPHA}_${INNER}_${INNER_EPSILON}_${SMOOTH_V}_${REHU}_BSIZE-${BATCH_SIZE}/lr-${LR}/$UUID"
 OUTDIR_CENTRAL="experiments/pendulum-${EXP_ID}/${N}-central"
 
+# MODEL="stabledynamics[latent_space_dim=$LSD,a=$ALPHA,projfn=$INNER,projfn_eps=$INNER_EPSILON,smooth_v=$SMOOTH_V,hp=116,h=116,rehu=$REHU]" TODO: understand why we were missing PENDULUM N here
 MODEL="stabledynamics[latent_space_dim=$LSD,a=$ALPHA,projfn=$INNER,pendulum_n=$N,projfn_eps=$INNER_EPSILON,smooth_v=$SMOOTH_V,hp=116,h=116,rehu=$REHU]"
+
 
 mkdir -p "$OUTDIR"
 mkdir -p "$OUTDIR_CENTRAL"
@@ -28,7 +30,7 @@ mkdir -p "$OUTDIR_CENTRAL"
 echo $MODEL > "$OUTDIR/model"
 
 date >> "$OUTDIR/progress.txt"
-./.colorize ./train.py                      \
+../.colorize ../train.py                    \
     --log-to "runs/$OUTDIR"                 \
     --batch-size "${BATCH_SIZE}"                       \
     --learning-rate "$LR"                   \
@@ -38,7 +40,7 @@ date >> "$OUTDIR/progress.txt"
     "$MODEL"                                \
     "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee -a "$OUTDIR/progress.txt"
 
-./.colorize ./pendulum_error.py             \
+../.colorize ../pendulum_error.py           \
     --uuid "$UUID"                          \
     pendulum[n=$N,test]                     \
     "$MODEL"                                \

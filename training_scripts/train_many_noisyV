@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# Change to the directory where this script is located
+cd "$(dirname "$0")"
+
+for ITERATION in {1..1}
+do
+for ALPHA in 0.0 #0.001 0.0001
+do
+for INNER_EPSILON in 0.01 
+do
+for SMOOTH_V in 0
+do
+for REHU in 0.005 # 0.001 0.0005
+do
+for LR in 0.0001 # 0.001 0.0005 0.01
+do
+for BATCH_SIZE in 256 # 64 128
+do
+./train_pendulum_stable stable "$1" "$ALPHA" NoisyActualPendulumEnergy "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" "$BATCH_SIZE" &
+done
+wait
+done
+done
+done
+done
+done
+done

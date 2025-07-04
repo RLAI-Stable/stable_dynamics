@@ -220,7 +220,6 @@ def configure(props):
                     nn.Linear(ph_dim, ph_dim), nn.ReLU(),
                     nn.Linear(ph_dim, 1), ReHU(float(props["rehu"]) if "rehu" in props else 0.01))
             V = MakePSD(seq, lsd, eps=projfn_eps, d=1.0)
-
         elif props["projfn"] == "EndPSICNN":
             V = nn.Sequential(nn.Linear(lsd, ph_dim, bias=False), nn.LeakyReLU(),
                 nn.Linear(ph_dim, lsd, bias=False), nn.LeakyReLU(),

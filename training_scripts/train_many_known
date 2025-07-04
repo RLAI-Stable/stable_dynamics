@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Change to the directory where this script is located
+cd "$(dirname "$0")"
+
 for ITERATION in {1..1}
 do
 for ALPHA in 0.0 #0.001 0.0001
