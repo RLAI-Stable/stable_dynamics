@@ -1,0 +1,30 @@
+#!/bin/bash
+set -e
+
+cd "$(dirname "$0")"
+
+EXP_ID="stable"
+N=1
+ALPHA=0.00
+INNER="NoisyActualPendulumEnergy"
+INNER_EPSILON=0.01
+SMOOTH_V=0
+REHU=0.005
+LR=0.001
+BATCH_SIZE=256
+
+echo "Starting single training run with parameters:"
+echo "  EXP_ID: $EXP_ID"
+echo "  N: $N"
+echo "  ALPHA: $ALPHA"
+echo "  INNER: $INNER"
+echo "  INNER_EPSILON: $INNER_EPSILON"
+echo "  SMOOTH_V: $SMOOTH_V"
+echo "  REHU: $REHU"
+echo "  LR: $LR"
+echo "  BATCH_SIZE: $BATCH_SIZE"
+echo ""
+
+./train_pendulum_stable "$EXP_ID" "$N" "$ALPHA" "$INNER" "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" "$BATCH_SIZE"
+
+echo "Training completed!"

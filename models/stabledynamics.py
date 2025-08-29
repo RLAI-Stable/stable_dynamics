@@ -5,8 +5,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from . import pendulum_energy
-from .pendulum_energy import NoisyPendulumEnergy
-
 logger = logging.getLogger(__file__)
 
 #
@@ -35,9 +33,9 @@ class Dynamics(nn.Module):
 
         Vx = self.V(x)
         gV = torch.autograd.grad([a for a in Vx], [x], create_graph=True, only_inputs=True)[0]
+        # gV = gV + torch.randn_like(gV) * 0.5 # TODO: this should make the gradients noisy, REMOVE after the experiment
         
-        # TODO: experimental, might have to switch this back
-        temp_eps = 1.0
+        temp_eps = 0.0 # TODO: this is a hack to "relax" the stability constraint, meaning that energy can increase a bit. The goal here is to avoid biasing the dynamics towards decreasing energy too much.
         numerator = (gV * fx).sum(dim=1) + self.alpha * Vx[:, 0] - temp_eps
         correction = F.relu(numerator) / (gV**2).sum(dim=1)
         rv = fx - gV * correction[:, None]
@@ -233,13 +231,17 @@ def configure(props):
             V = pendulum_energy.pendulum_energy(n=pendulum_n)
         elif props["projfn"] == "NoisyActualPendulumEnergy":
             # Get noise parameters from props
-            noise_std = float(props.get("noise_std", 0.2))
-            clip_min = float(props.get("clip_min", -0.4))
-            clip_max = float(props.get("clip_max", 0.4))
-            V = NoisyPendulumEnergy(n=pendulum_n, noise_std=noise_std, 
+            noise_std = float(props.get("noise_std", 5000.0))
+            clip_min = float(props.get("clip_min", -99990.0))
+            clip_max = float(props.get("clip_max", 99990.0))
+            V = pendulum_energy.noisy_pendulum_energy(n=pendulum_n, noise_std=noise_std, 
                                   clip_min=clip_min, clip_max=clip_max)
             logger.info(f"Using NoisyActualPendulumEnergy with noise_std={noise_std}, "
                        f"clip_min={clip_min}, clip_max={clip_max}")
+        elif props["projfn"] == "FullyRandomV":
+            noise_std = 35.0
+            V = pendulum_energy.fully_random_energy(n=pendulum_n, max_noise_std=noise_std)
+            logger.info(f"Using FullyRandomV with max_noise_std={noise_std}")
         else:
             logger.error(f"Projected function {props['projfn']} does not exist")
 

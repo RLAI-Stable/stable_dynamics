@@ -91,9 +91,12 @@ def main(args):
             optimizer.step()
 
         epoch_loss = sum(loss_parts) / len(dataset)
-        print_update(args, "TRAIN", epoch, epoch_loss)
-        for lbl, val in zip(args.model.loss_labels(), epoch_loss):
-            writer.add_scalar(f'train_loss/{lbl}', val, epoch)
+        
+        # Log training progress every log_every epochs
+        if epoch % args.log_every == 0:
+            print_update(args, "TRAIN", epoch, epoch_loss)
+            for lbl, val in zip(args.model.loss_labels(), epoch_loss):
+                writer.add_scalar(f'train_loss/{lbl}', val, epoch)
 
         if epoch % args.save_every == 0 or epoch == args.epochs:
             torch.save(model.state_dict(), args.weights.format(epoch=epoch))
@@ -118,6 +121,7 @@ if __name__ == "__main__":
     parser.add_argument('--learning-rate', type=float, default=1e-3, help='learning rate')
     parser.add_argument('--epochs', type=int, default=120, help='number of epochs to run')
     parser.add_argument('--save-every', type=int, default=100, help='save after this many epochs')
+    parser.add_argument('--log-every', type=int, default=10, help='log training progress every N epochs')
     parser.set_defaults(func=main)
 
     try:

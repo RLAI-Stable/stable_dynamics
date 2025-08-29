@@ -43,5 +43,5 @@ date >> "$OUTDIR/progress.txt"
     pendulum[n=$N,test]                     \
     "$MODEL"                                \
     "$OUTDIR/checkpoint_*.pth"              \
-    200 | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' |  tee -a "$OUTDIR/eval.txt" | awk -v uuid="$UUID" '{print uuid","$0}' | tee -a "$OUTDIR_CENTRAL/central_eval.txt"
+    400 | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' |  tee -a "$OUTDIR/eval.txt" | awk -v uuid="$UUID" '{print uuid","$0}' | tee -a "$OUTDIR_CENTRAL/central_eval.txt"
 

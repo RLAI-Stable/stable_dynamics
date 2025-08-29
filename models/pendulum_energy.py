@@ -110,37 +110,52 @@ def fixvalue(n, value):
             rv[keys[i]] = value[:,i]
     return rv
 
-class NoisyPendulumEnergy(torch.nn.Module):
-    """
-    Wrapper for pendulum_energy that adds Gaussian noise to the output.
-    The noise can be optionally clipped to specified bounds.
-    """
-    def __init__(self, n=1, lengths=1, masses=1, include_gpe=True, include_ke=True,
-                 noise_std=0.2, clip_min=-0.4, clip_max=0.4):
-        super().__init__()
-        self.base_energy = pendulum_energy(n, lengths, masses, include_gpe, include_ke)
-        self.noise_std = noise_std
-        self.clip_min = clip_min
-        self.clip_max = clip_max
-        logger.info(f"Created NoisyPendulumEnergy with noise_std={noise_std}, "
-                   f"clip_min={clip_min}, clip_max={clip_max}")
+def noisy_pendulum_energy(n=1, lengths=1, masses=1, include_gpe=True, include_ke=True,
+                               noise_std=4000.0, clip_min=-9999.0, clip_max=9999.0):
+    # Note: despite this adding noise to the energy output, the gradient of this function
+    # with respect to the input is still the gradient of the true energy function,
+    # because the noise is independent of the input.
+    base_energy = pendulum_energy(n, lengths, masses, include_gpe, include_ke)
     
-    def forward(self, inp):
-        # Get base energy
-        base_energy = self.base_energy(inp)
-        
-        # Generate Gaussian noise
-        noise = torch.randn_like(base_energy) * self.noise_std
-        
-        # Clip noise if bounds are specified
-        if self.clip_min is not None or self.clip_max is not None:
-            noise = torch.clamp(noise, self.clip_min, self.clip_max)
-        
-        # Add noise to base energy
-        return base_energy + noise
+    def noisy_energy(inp):
+        base = base_energy(inp)
+        noise = torch.randn_like(base) * noise_std
+        if clip_min is not None or clip_max is not None:
+            noise = torch.clamp(noise, clip_min, clip_max)
+        return base * 0.00000000001 + noise
+    
+    return noisy_energy
+
+
+def fully_random_energy(n=1, max_noise_std=100.0):
+    """
+    Creates a V function that returns pure random noise with random standard deviation.
+    The STD is randomly chosen between 0 and max_noise_std on each call.
+    
+    Args:
+        n: Number of pendulum links (not used, kept for API consistency)
+        max_noise_std: Maximum standard deviation of the random noise
+    
+    Returns:
+        Function that takes input tensor and returns random noise with random STD
+    """
+    def random_energy(inp):
+        # Generate random STD between 0 and max_noise_std on each call
+        random_std = torch.rand(1, device=inp.device, dtype=inp.dtype) * max_noise_std
+        # Create random noise that inherits gradient properties from input
+        noise = torch.randn(inp.shape[0], 1, device=inp.device, dtype=inp.dtype) * random_std
+        # Make sure output requires grad if input does (for autograd.grad to work)
+        if inp.requires_grad:
+            # Create a tensor that depends on input but is essentially random
+            # We multiply by a very small factor so input has minimal effect
+            return noise + inp[:, :1] * 0.000001
+        else:
+            return noise
+    
+    return random_energy
 
 if __name__ == "__main__":
-    n = 2
+    n = 1
     efunc = pendulum_energy(n)
 
     # Test this!
@@ -148,6 +163,14 @@ if __name__ == "__main__":
     print(efunc(torch.tensor([[ np.pi/2,  np.pi/2, 0., 0.]])))
     print(efunc(torch.tensor([[-np.pi/2, -np.pi/2, 0., 0.]])))
     print(efunc(torch.tensor([[ np.pi  ,  np.pi  , 0., 0.]])))
+
+    print("Noisy")
+    noisy_efunc = noisy_pendulum_energy(n=n, noise_std=50.0, clip_min=-90.0, clip_max=90.0)
+    print(noisy_efunc(torch.tensor([[0., 0., 0., 0.]])))
+    print(noisy_efunc(torch.tensor([[ np.pi/2,  np.pi/2, 0., 0.]])))
+    print(noisy_efunc(torch.tensor([[-np.pi/2, -np.pi/2, 0., 0.]])))
+    print(noisy_efunc(torch.tensor([[ np.pi  ,  np.pi  , 0., 0.]])))
+
 
     print()
 

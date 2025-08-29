@@ -34,7 +34,7 @@ date >> "$OUTDIR/progress.txt"
     --log-to "runs/$OUTDIR"                 \
     --batch-size "${BATCH_SIZE}"                       \
     --learning-rate "$LR"                   \
-    --epochs 1000                           \
+    --epochs 600                           \
     --test-with "pendulum[n=$N,test]"       \
     "pendulum[n=$N]"                        \
     "$MODEL"                                \
@@ -45,4 +45,4 @@ date >> "$OUTDIR/progress.txt"
     pendulum[n=$N,test]                     \
     "$MODEL"                                \
     "$OUTDIR/checkpoint_*.pth"              \
-    200 | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' |  tee -a "$OUTDIR/eval.txt" | awk -v uuid="$UUID" '{print uuid","$0}' | tee -a "$OUTDIR_CENTRAL/central_eval.txt"
+    600 | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' |  tee -a "$OUTDIR/eval.txt" | awk -v uuid="$UUID" '{print uuid","$0}' | tee -a "$OUTDIR_CENTRAL/central_eval.txt"

@@ -12,8 +12,6 @@ from torchvision.utils import save_image
 from util import (DynamicLoad, latest_file, loadDataFile, setup_logging, to_variable)
 from scipy.integrate import odeint
 
-from models import pendulum_energy
-
 from pathlib import Path
 
 from datetime import datetime
@@ -41,9 +39,6 @@ def main(args):
 
     uuid = args.uuid
     predictions_path = Path("pendulum-cache") / f"prediction-{n}-{dt_string}-{uuid}.npy"
-
-    # Energy functions
-    energy = pendulum_energy.pendulum_energy(n)
 
     if not cache_path.exists():
         logger.info(f"Generating trajectories for {cache_path}")
