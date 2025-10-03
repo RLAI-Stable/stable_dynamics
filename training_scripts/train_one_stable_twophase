@@ -1,0 +1,32 @@
+#!/bin/bash
+set -e
+
+cd "$(dirname "$0")"
+
+EXP_ID="stable"
+N=1
+ALPHA=0.000
+INNER="PSD-REHU"
+INNER_EPSILON=0.01
+SMOOTH_V=0
+REHU=0.005
+LR=0.001
+BATCH_SIZE=256
+PHASE1_RATIO=1.0
+
+echo "Starting single two-phase training run with parameters:"
+echo "  EXP_ID: $EXP_ID"
+echo "  N: $N"
+echo "  ALPHA: $ALPHA"
+echo "  INNER: $INNER"
+echo "  INNER_EPSILON: $INNER_EPSILON"
+echo "  SMOOTH_V: $SMOOTH_V"
+echo "  REHU: $REHU"
+echo "  LR: $LR"
+echo "  BATCH_SIZE: $BATCH_SIZE"
+echo "  PHASE1_RATIO: $PHASE1_RATIO"
+echo ""
+
+./train_pendulum_stable_twophase "$EXP_ID" "$N" "$ALPHA" "$INNER" "$INNER_EPSILON" "$SMOOTH_V" "$REHU" "$LR" "$BATCH_SIZE" "$PHASE1_RATIO"
+
+echo "Two-phase training completed!"

@@ -59,7 +59,8 @@ def print_update(args, train_test, epoch, loss_elements):
     print(s)
     logger_progress.info(s)
 
-def main(args):
+def main_original(args):
+    """Original single-phase training implementation"""
     writer = SummaryWriter(logdir=args.log_to)
     model = args.model.model
     dataset = args.dataset
@@ -108,6 +109,114 @@ def main(args):
     # Ensure the writer is completed.
     writer.close()
 
+def main_two_phase(args):
+    """Two-phase training implementation"""
+    writer = SummaryWriter(logdir=args.log_to)
+    model = args.model.model
+    dataset = args.dataset
+
+    train_dataloader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True)
+    if args.test_with:
+        test_dataloader = DataLoader(args.test_with, batch_size=args.batch_size, shuffle=False)
+    else:
+        test_dataloader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False)
+
+    # TODO: Flag to disable CUDA
+    if torch.cuda.is_available():
+        model.cuda()
+
+    # Calculate phase boundaries
+    phase1_epochs = int(args.epochs * args.phase1_ratio)
+    phase2_epochs = args.epochs - phase1_epochs
+    
+    logger.info(f"=== TWO-PHASE TRAINING ===")
+    logger.info(f"Total epochs: {args.epochs}")
+    logger.info(f"Phase 1 (unconstrained): epochs 1-{phase1_epochs} ({phase1_epochs} epochs)")
+    logger.info(f"Phase 2 (constrained): epochs {phase1_epochs + 1}-{args.epochs} ({phase2_epochs} epochs)")
+    
+    # PHASE 1: Unconstrained training
+    if phase1_epochs > 0:
+        logger.info("=== PHASE 1: Unconstrained training ===")
+        model.update_training_mode("frozen_v")  # This automatically freezes V parameters!
+        
+        optimizer = optim.Adam(model.parameters(), lr=args.learning_rate)
+        
+        for epoch in range(1, phase1_epochs + 1):
+            model.train()
+            loss_parts = []
+
+            for batch_idx, data in enumerate(train_dataloader):
+                optimizer.zero_grad()
+                loss, _ = runbatch(args, model, args.model.loss, data)
+                loss_parts.append(np.array([l.cpu().item() for l in args.model.loss_flatten(loss)]))
+
+                optim_loss = loss[0] if isinstance(loss, (tuple, list)) else loss
+                optim_loss.backward()
+                optimizer.step()
+
+            epoch_loss = sum(loss_parts) / len(dataset)
+            
+            # Log training progress every log_every epochs
+            if epoch % args.log_every == 0:
+                print_update(args, "TRAIN_P1", epoch, epoch_loss)
+                for lbl, val in zip(args.model.loss_labels(), epoch_loss):
+                    writer.add_scalar(f'train_loss_phase1/{lbl}', val, epoch)
+
+            if epoch % args.save_every == 0 or epoch == phase1_epochs:
+                torch.save(model.state_dict(), args.weights.format(epoch=epoch))
+                test_loss = test_model(args, model, test_dataloader, epoch=epoch, summarywriter=writer)
+                print_update(args, "TEST_P1", epoch, test_loss)
+                for lbl, val in zip(args.model.loss_labels(), test_loss):
+                    writer.add_scalar(f'test_loss_phase1/{lbl}', val, epoch)
+
+    # PHASE 2: Constrained training  
+    if phase2_epochs > 0:
+        logger.info("=== PHASE 2: Constrained training ===")
+        model.update_training_mode("standard_v")  # This automatically unfreezes V parameters!
+        
+        # Recreate optimizer to include newly unfrozen V parameters
+        optimizer = optim.Adam(model.parameters(), lr=args.learning_rate)
+        
+        for epoch in range(phase1_epochs + 1, args.epochs + 1):
+            model.train()
+            loss_parts = []
+
+            for batch_idx, data in enumerate(train_dataloader):
+                optimizer.zero_grad()
+                loss, _ = runbatch(args, model, args.model.loss, data)
+                loss_parts.append(np.array([l.cpu().item() for l in args.model.loss_flatten(loss)]))
+
+                optim_loss = loss[0] if isinstance(loss, (tuple, list)) else loss
+                optim_loss.backward()
+                optimizer.step()
+
+            epoch_loss = sum(loss_parts) / len(dataset)
+            
+            # Log training progress every log_every epochs
+            if epoch % args.log_every == 0:
+                print_update(args, "TRAIN_P2", epoch, epoch_loss)
+                for lbl, val in zip(args.model.loss_labels(), epoch_loss):
+                    writer.add_scalar(f'train_loss_phase2/{lbl}', val, epoch)
+
+            if epoch % args.save_every == 0 or epoch == args.epochs:
+                torch.save(model.state_dict(), args.weights.format(epoch=epoch))
+                test_loss = test_model(args, model, test_dataloader, epoch=epoch, summarywriter=writer)
+                print_update(args, "TEST_P2", epoch, test_loss)
+                for lbl, val in zip(args.model.loss_labels(), test_loss):
+                    writer.add_scalar(f'test_loss_phase2/{lbl}', val, epoch)
+
+    # Ensure the writer is completed.
+    writer.close()
+
+def main(args):
+    """Main entry point - dispatches to single-phase or two-phase training"""
+    if args.is_two_phase:
+        print('AAAAAAAAAAAAAAAAAAAAAAAAAAA')
+        return main_two_phase(args)
+    else:
+        print('AAAAAAAAAAAAAAAAAAAAAAAAAAA')
+        return main_original(args)
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Train a VAE on a set of videos, fine-tune it on a single video, and generate the decoder.')
     parser.set_defaults(func=lambda *a: parser.print_help())
@@ -122,6 +231,8 @@ if __name__ == "__main__":
     parser.add_argument('--epochs', type=int, default=120, help='number of epochs to run')
     parser.add_argument('--save-every', type=int, default=100, help='save after this many epochs')
     parser.add_argument('--log-every', type=int, default=10, help='log training progress every N epochs')
+    parser.add_argument('--is-two-phase', action='store_true', default=False, help='Enable two-phase training (unconstrained then constrained)')
+    parser.add_argument('--phase1-ratio', type=float, default=0.5, help='Ratio of epochs for phase 1 when using --is-two-phase (default: 0.5)')
     parser.set_defaults(func=main)
 
     try:

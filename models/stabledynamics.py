@@ -20,22 +20,62 @@ V_WRAP = False
 SCALE_FX = False
 
 class Dynamics(nn.Module):
-    def __init__(self, fhat, V, alpha=0.0):
+    def __init__(self, fhat, V, alpha=0.0, mode="standard_v"):
         super().__init__()
         self.fhat = fhat
         self.V = V
         self.alpha = alpha
+        self.mode = mode
+        
+        # Only update V grad state if we're starting in frozen mode
+        if mode == "frozen_v":
+            self._freeze_v_parameters()
+
+    def update_training_mode(self, new_mode):
+        """Switch training mode and handle V parameter freezing/unfreezing when needed"""
+        if new_mode == self.mode:
+            return  # No change needed
+            
+        old_mode = self.mode
+        self.mode = new_mode
+        
+        # Explicitly handle freezing/unfreezing
+        if new_mode == "frozen_v":
+            self._freeze_v_parameters()
+            logger.info(f"Switched from {old_mode} to {new_mode} - V parameters are now FROZEN")
+        elif new_mode == "standard_v":
+            self._unfreeze_v_parameters()
+            logger.info(f"Switched from {old_mode} to {new_mode} - V parameters are now UNFROZEN")
+        else:
+            raise ValueError(f"Unknown training mode: {new_mode}. Use 'frozen_v' or 'standard_v'")
+
+    def _freeze_v_parameters(self):
+        """Explicitly freeze all V parameters - no gradient updates will occur"""
+        for param in self.V.parameters():
+            param.requires_grad = False
+        logger.debug("V parameters explicitly FROZEN")
+
+    def _unfreeze_v_parameters(self):
+        """Explicitly unfreeze all V parameters - gradient updates will occur"""
+        for param in self.V.parameters():
+            param.requires_grad = True
+        logger.debug("V parameters explicitly UNFROZEN")
 
     def forward(self, x):
         fx = self.fhat(x)
         if SCALE_FX:
             fx = fx / fx.norm(p=2, dim=1, keepdim=True).clamp(min=1.0)
 
+        # Frozen V mode: Return unconstrained dynamics (V is not used)
+        if self.mode == "frozen_v":
+            return fx
+
+        # Standard V mode: Apply stability constraints using V
         Vx = self.V(x)
         gV = torch.autograd.grad([a for a in Vx], [x], create_graph=True, only_inputs=True)[0]
         # gV = gV + torch.randn_like(gV) * 0.5 # TODO: this should make the gradients noisy, REMOVE after the experiment
         
-        temp_eps = 0.0 # TODO: this is a hack to "relax" the stability constraint, meaning that energy can increase a bit. The goal here is to avoid biasing the dynamics towards decreasing energy too much.
+        temp_eps = 0.0 # TODO: this is a hack to "relax" the stability constraint, meaning that energy can increase a bit (when the value is above 0). The goal here is to avoid biasing the dynamics towards decreasing energy too much.
         numerator = (gV * fx).sum(dim=1) + self.alpha * Vx[:, 0] - temp_eps
         correction = F.relu(numerator) / (gV**2).sum(dim=1)
         rv = fx - gV * correction[:, None]
@@ -260,5 +300,11 @@ def configure(props):
         if V_WRAP:
             logger.warning("V_WRAP IS SET; smoothing of V will wrap from -pi to pi")
 
+    # Two-phase training support  
+    mode = props.get("mode", "standard_v")  # Default to standard_v mode
+    if mode not in ["frozen_v", "standard_v"]:
+        raise ValueError(f"Invalid mode: {mode}. Use 'frozen_v' or 'standard_v'")
+    logger.info(f"Set initial training mode to {mode}")
+    
     global model
-    model = Dynamics(fhat, V, alpha=alpha)
+    model = Dynamics(fhat, V, alpha=alpha, mode=mode)
