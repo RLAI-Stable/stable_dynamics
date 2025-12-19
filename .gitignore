@@ -16,3 +16,7 @@ simple_pendulum_data/
 *.npz
 *.npy
 .DS_Store
+*.gif
+*.png
+
+planning/

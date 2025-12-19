@@ -1,0 +1,36 @@
+#!/bin/bash
+# ABOUTME: Training script for baseline (unconstrained) neural network on Mountain Car dataset
+# ABOUTME: Trains a simple feedforward network without stability constraints for comparison
+
+set -e
+
+EXP_ID="${1:-test}"
+LR="${2:-0.001}"
+EPOCHS="${3:-50}"
+
+LSD=3  # State + action dimension (position, velocity, force)
+HIDDEN=64  # Hidden layer size
+
+# Simple NN (no stability constraints)
+# Note: simple model uses 'a' for input dim and 'b' for hidden dim
+OUTDIR="experiments/mountaincar-${EXP_ID}/baseline"
+MODEL="simple[a=$LSD,b=$HIDDEN]"
+
+mkdir -p "$OUTDIR"
+echo $MODEL > "$OUTDIR/model"
+
+echo "Training baseline model on Mountain Car..."
+echo "  Experiment: $EXP_ID"
+echo "  Learning rate: $LR"
+echo "  Epochs: $EPOCHS"
+echo "  Output: $OUTDIR"
+
+../.colorize ../train.py \
+    --log-to "runs/$OUTDIR" \
+    --batch-size 128 \
+    --learning-rate "$LR" \
+    --epochs "$EPOCHS" \
+    --test-with "mountaincar[test]" \
+    "mountaincar" \
+    "$MODEL" \
+    "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee "$OUTDIR/progress.txt"

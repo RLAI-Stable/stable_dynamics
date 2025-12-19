@@ -1,0 +1,36 @@
+#!/bin/bash
+# ABOUTME: Training script for stable dynamics model on Mountain Car dataset
+# ABOUTME: Trains a neural network with Lyapunov stability constraints for guaranteed stable predictions
+
+set -e
+
+EXP_ID="${1:-test}"
+ALPHA="${2:-0.0}"
+LR="${3:-0.001}"
+EPOCHS="${4:-50}"
+
+LSD=3  # State + action dimension (position, velocity, force)
+
+# Stable dynamics model with Lyapunov constraints
+OUTDIR="experiments/mountaincar-${EXP_ID}/stable"
+MODEL="stabledynamics[latent_space_dim=$LSD,a=$ALPHA,projfn=PSD-REHU,projfn_eps=0.01,hp=64,h=64,mode=standard_v]"
+
+mkdir -p "$OUTDIR"
+echo $MODEL > "$OUTDIR/model"
+
+echo "Training stable dynamics model on Mountain Car..."
+echo "  Experiment: $EXP_ID"
+echo "  Alpha (stability): $ALPHA"
+echo "  Learning rate: $LR"
+echo "  Epochs: $EPOCHS"
+echo "  Output: $OUTDIR"
+
+../.colorize ../train.py \
+    --log-to "runs/$OUTDIR" \
+    --batch-size 128 \
+    --learning-rate "$LR" \
+    --epochs "$EPOCHS" \
+    --test-with "mountaincar[test]" \
+    "mountaincar" \
+    "$MODEL" \
+    "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee "$OUTDIR/progress.txt"

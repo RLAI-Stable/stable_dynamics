@@ -18,7 +18,7 @@ def mountaincar_gradient():
     
     Returns:
         gradient function that takes state-action pairs [pos, vel, force] 
-        and returns state derivatives [dpos/dt, dvel/dt]
+        and returns derivatives [dpos/dt, dvel/dt, 0]
     """
     def gradient(state_action):
         """
@@ -28,7 +28,7 @@ def mountaincar_gradient():
             state_action: numpy array of shape [batch, 3] containing [position, velocity, force]
         
         Returns:
-            numpy array of shape [batch, 2] containing [dposition/dt, dvelocity/dt]
+            numpy array of shape [batch, 3] containing [dposition/dt, dvelocity/dt, 0]
         """
         pos = state_action[:, 0:1]
         vel = state_action[:, 1:2]
@@ -37,8 +37,9 @@ def mountaincar_gradient():
         # Mountain car dynamics
         dpos = vel
         dvel = force * 0.0015 - 0.0025 * np.cos(3 * pos) - vel * 0.1
+        dforce = np.zeros_like(force)  # Force doesn't change (it's the action)
         
-        return np.concatenate([dpos, dvel], axis=1)
+        return np.concatenate([dpos, dvel, dforce], axis=1)
     
     return gradient
 
@@ -54,7 +55,7 @@ def build(props):
     Returns:
         torch.utils.data.TensorDataset with:
             - X: state-action pairs [position, velocity, force]
-            - Y: state derivatives [dposition/dt, dvelocity/dt]
+            - Y: derivatives [dposition/dt, dvelocity/dt, 0]
     """
     test = "test" if "test" in props else "train"
     cache_path = CACHE / f"mc-{test}.npz"
