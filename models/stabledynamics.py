@@ -5,6 +5,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from . import pendulum_energy
+from . import mountaincar_energy
 logger = logging.getLogger(__file__)
 
 #
@@ -269,6 +270,9 @@ def configure(props):
                     nn.Linear(ph_dim, 1))
         elif props["projfn"] == "ActualPendulumEnergy":
             V = pendulum_energy.pendulum_energy(n=pendulum_n)
+        elif props["projfn"] == "ActualMountainCarEnergy":
+            V = mountaincar_energy.mountaincar_energy()
+            logger.info("Using ActualMountainCarEnergy as V function")
         elif props["projfn"] == "NoisyActualPendulumEnergy":
             # Get noise parameters from props
             noise_std = float(props.get("noise_std", 5000.0))

@@ -12,9 +12,9 @@ def mountaincar_gradient():
     """
     Returns a function that computes Mountain Car Continuous dynamics.
     
-    Dynamics:
+    Dynamics (matching Gymnasium MountainCarContinuous-v0):
         dposition/dt = velocity
-        dvelocity/dt = force * 0.0015 - 0.0025 * cos(3 * position) - velocity * 0.1
+        dvelocity/dt = force * 0.0015 - 0.0025 * cos(3 * position)
     
     Returns:
         gradient function that takes state-action pairs [pos, vel, force] 
@@ -34,9 +34,9 @@ def mountaincar_gradient():
         vel = state_action[:, 1:2]
         force = state_action[:, 2:3]
         
-        # Mountain car dynamics
+        # Mountain car dynamics (no friction, matching Gymnasium)
         dpos = vel
-        dvel = force * 0.0015 - 0.0025 * np.cos(3 * pos) - vel * 0.1
+        dvel = force * 0.0015 - 0.0025 * np.cos(3 * pos)
         dforce = np.zeros_like(force)  # Force doesn't change (it's the action)
         
         return np.concatenate([dpos, dvel, dforce], axis=1)

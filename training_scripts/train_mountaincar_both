@@ -1,0 +1,33 @@
+#!/bin/bash
+# ABOUTME: Master training script for Mountain Car - trains both baseline and stable models
+# ABOUTME: Generates training data and trains both model types for comparison
+
+set -e
+
+EXP_ID="${1:-comparison}"
+EPOCHS="${2:-100}"
+LR="${3:-0.001}"
+
+echo "=========================================="
+echo "Mountain Car Training Pipeline"
+echo "=========================================="
+echo "Experiment ID: $EXP_ID"
+echo "Epochs: $EPOCHS"
+echo "Learning Rate: $LR"
+echo ""
+
+# Train baseline model
+echo "1. Training BASELINE model..."
+./train_mountaincar_baseline "$EXP_ID" "$LR" "$EPOCHS"
+
+echo ""
+echo "2. Training STABLE model..."
+./train_mountaincar_stable "$EXP_ID" "0.0" "$LR" "$EPOCHS"
+
+echo ""
+echo "=========================================="
+echo "Training complete!"
+echo "Results saved to:"
+echo "  - experiments/mountaincar-${EXP_ID}/baseline/"
+echo "  - experiments/mountaincar-${EXP_ID}/stable/"
+echo "=========================================="

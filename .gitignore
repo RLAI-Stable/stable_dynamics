@@ -20,3 +20,6 @@ simple_pendulum_data/
 *.png
 
 planning/
+
+results*.json
+*.zip

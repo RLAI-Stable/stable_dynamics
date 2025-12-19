@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ABOUTME: Rollout testing script for Mountain Car models
 # ABOUTME: Evaluates model predictions against ground truth physics over long trajectories
+# ABOUTME: Supports both open-loop (fixed actions) and closed-loop (policy-driven) evaluation
 
 import argparse
 import os
@@ -9,8 +10,20 @@ import torch
 from pathlib import Path
 from datetime import datetime
 from util import DynamicLoad, latest_file, setup_logging, to_variable
+import json
 
 logger = setup_logging(os.path.basename(__file__))
+
+def load_policy(policy_path):
+    """Load RL policy from stable-baselines3"""
+    try:
+        from stable_baselines3 import SAC
+        policy = SAC.load(policy_path)
+        logger.info(f"Loaded RL policy from {policy_path}")
+        return policy
+    except Exception as e:
+        logger.error(f"Failed to load policy: {e}")
+        return None
 
 def main(args):
     model = args.model.model
@@ -23,34 +36,63 @@ def main(args):
     h = args.timestep
 
     logger.info("Loaded Mountain Car physics simulator")
+    
+    # Load policy if provided
+    policy = None
+    if args.policy:
+        policy = load_policy(args.policy)
+        if policy is None:
+            logger.warning("Policy loading failed, falling back to random actions")
 
     now = datetime.now()
     dt_string = now.strftime("%d-%m-%Y|%H:%M:%S")
 
     cache_path = Path("mountaincar-cache") / "mc-physics-rollout.npy"
     uuid = args.uuid if hasattr(args, 'uuid') else "default"
-    predictions_path = Path("mountaincar-cache") / f"prediction-{dt_string}-{uuid}.npy"
+    results_dir = Path("mountaincar-cache") / "results"
+    results_dir.mkdir(exist_ok=True)
+    
+    predictions_path = results_dir / f"prediction-{dt_string}-{uuid}.npy"
+    results_json_path = results_dir / f"results-{dt_string}-{uuid}.json"
 
-    if not cache_path.exists():
+    if not cache_path.exists() or (policy is not None and args.regenerate_cache):
         logger.info(f"Generating ground truth trajectories for {cache_path}")
         
-        # Initialize random initial conditions
+        # Initialize random initial conditions (wider range to allow policy to reach goal)
+        np.random.seed(42)  # Reproducible initial conditions
         X_init = np.zeros((args.number, 3)).astype(np.float32)
-        X_init[:, 0] = (np.random.rand(args.number).astype(np.float32) - 0.5) * 1.0 - 0.3  # pos: [-0.8, 0.2]
-        X_init[:, 1] = (np.random.rand(args.number).astype(np.float32) - 0.5) * 0.1  # vel: [-0.05, 0.05]
+        X_init[:, 0] = np.random.uniform(-1.0, 0.4, args.number).astype(np.float32)  # pos: [-1.0, 0.4]
+        X_init[:, 1] = np.random.uniform(-0.05, 0.05, args.number).astype(np.float32)  # vel: [-0.05, 0.05]
         
-        # np.random.seed(42) TODO: uncomment here when you want to always test the model against the same sequence
-        actions = (np.random.rand(args.steps).astype(np.float32) - 0.5) * 2.0  # force: [-1, 1]
-
+        # Ensure first trajectory starts in favorable position for reaching goal
+        X_init[0, 0] = -0.5  # Middle of valley
+        X_init[0, 1] = 0.0   # At rest
+        
         X_phy = np.zeros((args.steps, *X_init.shape), dtype=np.float32)
         X_phy[0, ...] = X_init
+        actions = np.zeros(args.steps, dtype=np.float32)
         
         for i in range(1, args.steps):
             if i % 50 == 0:
                 logger.info(f"Timestep {i}/{args.steps}")
             
-            # Set action for this timestep
-            X_phy[i-1, :, 2] = actions[i-1]
+            # Get action from policy or random
+            if policy is not None:
+                # Use policy on ground truth state (batched for speed)
+                state = X_phy[i-1, :, :2]  # [batch, 2] - position, velocity
+                # Batch predict is faster
+                actions_batch = []
+                for j in range(args.number):
+                    action, _ = policy.predict(state[j], deterministic=True)
+                    actions_batch.append(action[0])
+                action = np.array(actions_batch, dtype=np.float32)
+                actions[i-1] = action[0]  # Store first trajectory's action
+                X_phy[i-1, :, 2] = action
+            else:
+                # Random actions
+                if i == 1:
+                    actions = (np.random.rand(args.steps).astype(np.float32) - 0.5) * 2.0
+                X_phy[i-1, :, 2] = actions[i-1]
             
             # RK4 integration
             k1 = h * physics(X_phy[i-1, ...])
@@ -73,17 +115,21 @@ def main(args):
         actions = np.load(cache_path.parent / "mc-physics-actions.npy").astype(np.float32)
         logger.info(f"Loaded ground truth trajectories from {cache_path}")
 
-    # Model rollout
+    # Run both open-loop and closed-loop evaluations
+    results = {}
+    
+    # OPEN-LOOP: Use cached actions from ground truth
+    logger.info("Running OPEN-LOOP evaluation (fixed actions)...")
     X_nn = to_variable(torch.tensor(X_phy[0, :, :]), cuda=torch.cuda.is_available())
-    errors = np.zeros((args.steps,))
-    X_pred = np.zeros((args.steps, *X_nn.shape))
-    X_pred[0, ...] = X_nn.cpu().detach().numpy()
+    errors_open = np.zeros((args.steps,))
+    X_pred_open = np.zeros((args.steps, *X_nn.shape))
+    X_pred_open[0, ...] = X_nn.cpu().detach().numpy()
 
     for i in range(1, args.steps):
         if i % 50 == 0:
-            logger.info(f"Model prediction timestep {i}/{args.steps}")
+            logger.info(f"Open-loop timestep {i}/{args.steps}")
         
-        # Set action (create new tensor with action)
+        # Use cached action
         X_nn_np = X_nn.cpu().detach().numpy()
         X_nn_np[:, 2] = actions[i-1]
         X_nn = to_variable(torch.tensor(X_nn_np, dtype=torch.float32), cuda=torch.cuda.is_available())
@@ -106,23 +152,102 @@ def main(args):
         X_nn[:, 1] = torch.clamp(X_nn[:, 1], -0.07, 0.07)
         
         y = X_nn.cpu().numpy()
-        X_pred[i, ...] = y
+        X_pred_open[i, ...] = y
         
-        # Compute errors (position and velocity only, ignore force)
+        # Compute errors (position and velocity only)
         pos_error = np.sum((X_phy[i, :, 0] - y[:, 0])**2)
         vel_error = np.sum((X_phy[i, :, 1] - y[:, 1])**2)
-        errors[i] = pos_error + vel_error
+        errors_open[i] = pos_error + vel_error
 
-    # Print summary
-    for i in range(0, args.steps, max(1, args.steps // 10)):
-        cum_error = np.sum(errors[0:i]) if i > 0 else 0
-        print(f"Step {i:4d}  |  Cum. error: {cum_error:12.6f}  |  Error: {errors[i]:12.6f}")
-
-    np.save(predictions_path, X_pred)
-    logger.info(f"Saved predictions to {predictions_path}")
+    results['open_loop'] = {
+        'cumulative_error': float(np.sum(errors_open)),
+        'mean_error': float(np.mean(errors_open)),
+        'final_pos_error': float(np.mean(np.abs(X_phy[-1, :, 0] - X_pred_open[-1, :, 0]))),
+        'final_vel_error': float(np.mean(np.abs(X_phy[-1, :, 1] - X_pred_open[-1, :, 1])))
+    }
     
-    print(f"\nFinal cumulative error: {np.sum(errors):.6f}")
-    print(f"Mean error per step: {np.mean(errors):.6f}")
+    # CLOSED-LOOP: Policy queries model states (only if policy provided)
+    if policy is not None:
+        logger.info("Running CLOSED-LOOP evaluation (policy-driven)...")
+        X_nn = to_variable(torch.tensor(X_phy[0, :, :]), cuda=torch.cuda.is_available())
+        errors_closed = np.zeros((args.steps,))
+        X_pred_closed = np.zeros((args.steps, *X_nn.shape))
+        X_pred_closed[0, ...] = X_nn.cpu().detach().numpy()
+
+        for i in range(1, args.steps):
+            if i % 50 == 0:
+                logger.info(f"Closed-loop timestep {i}/{args.steps}")
+            
+            # Query policy with MODEL's predicted state
+            X_nn_np = X_nn.cpu().detach().numpy()
+            state = X_nn_np[:, :2]  # position, velocity
+            action = np.array([policy.predict(state[j], deterministic=True)[0][0] 
+                              for j in range(args.number)], dtype=np.float32)
+            X_nn_np[:, 2] = action
+            
+            X_nn = to_variable(torch.tensor(X_nn_np, dtype=torch.float32), cuda=torch.cuda.is_available())
+            X_nn.requires_grad = True
+            
+            # RK4 integration with model
+            k1 = h * model(X_nn)
+            k1 = k1.detach()
+            k2 = h * model(X_nn + k1/2)
+            k2 = k2.detach()
+            k3 = h * model(X_nn + k2/2)
+            k3 = k3.detach()
+            k4 = h * model(X_nn + k3)
+            k4 = k4.detach()
+            X_nn = X_nn + 1/6*(k1 + 2*k2 + 2*k3 + k4)
+            X_nn = X_nn.detach()
+            
+            # Clip to valid ranges
+            X_nn[:, 0] = torch.clamp(X_nn[:, 0], -1.2, 0.6)
+            X_nn[:, 1] = torch.clamp(X_nn[:, 1], -0.07, 0.07)
+            
+            y = X_nn.cpu().numpy()
+            X_pred_closed[i, ...] = y
+            
+            # Compute errors
+            pos_error = np.sum((X_phy[i, :, 0] - y[:, 0])**2)
+            vel_error = np.sum((X_phy[i, :, 1] - y[:, 1])**2)
+            errors_closed[i] = pos_error + vel_error
+
+        results['closed_loop'] = {
+            'cumulative_error': float(np.sum(errors_closed)),
+            'mean_error': float(np.mean(errors_closed)),
+            'final_pos_error': float(np.mean(np.abs(X_phy[-1, :, 0] - X_pred_closed[-1, :, 0]))),
+            'final_vel_error': float(np.mean(np.abs(X_phy[-1, :, 1] - X_pred_closed[-1, :, 1])))
+        }
+        
+        # Save closed-loop predictions
+        np.save(predictions_path.parent / f"prediction-closed-{dt_string}-{uuid}.npy", X_pred_closed)
+
+    # Print results
+    print("\n" + "="*70)
+    print("EVALUATION RESULTS")
+    print("="*70)
+    print(f"\nOPEN-LOOP (fixed actions from ground truth):")
+    print(f"  Cumulative error: {results['open_loop']['cumulative_error']:.6f}")
+    print(f"  Mean error/step:  {results['open_loop']['mean_error']:.6f}")
+    print(f"  Final pos error:  {results['open_loop']['final_pos_error']:.6f}")
+    print(f"  Final vel error:  {results['open_loop']['final_vel_error']:.6f}")
+    
+    if 'closed_loop' in results:
+        print(f"\nCLOSED-LOOP (policy queries model states):")
+        print(f"  Cumulative error: {results['closed_loop']['cumulative_error']:.6f}")
+        print(f"  Mean error/step:  {results['closed_loop']['mean_error']:.6f}")
+        print(f"  Final pos error:  {results['closed_loop']['final_pos_error']:.6f}")
+        print(f"  Final vel error:  {results['closed_loop']['final_vel_error']:.6f}")
+    
+    print("="*70)
+
+    # Save results
+    np.save(predictions_path, X_pred_open)
+    with open(results_json_path, 'w') as f:
+        json.dump(results, f, indent=2)
+    
+    logger.info(f"Saved open-loop predictions to {predictions_path}")
+    logger.info(f"Saved results to {results_json_path}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Test Mountain Car model rollout accuracy')
@@ -133,6 +258,8 @@ if __name__ == "__main__":
     parser.add_argument('--timestep', type=float, default=0.01, help='integration timestep')
     parser.add_argument('--number', type=int, default=10, help='number of trajectories')
     parser.add_argument('--uuid', type=str, default='default', help='unique identifier for this run')
+    parser.add_argument('--policy', type=str, default=None, help='path to RL policy (stable-baselines3)')
+    parser.add_argument('--regenerate-cache', action='store_true', help='regenerate ground truth cache')
     
     args = parser.parse_args()
     main(args)

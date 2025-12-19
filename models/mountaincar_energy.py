@@ -9,10 +9,10 @@ def mountaincar_energy_numpy(pos, vel):
     """
     True mechanical energy for Mountain Car Continuous.
     
-    Based on the dynamics:
-        dvelocity/dt = force * 0.0015 - 0.0025 * cos(3 * position) - velocity * 0.1
+    Based on the dynamics (matching Gymnasium MountainCarContinuous-v0):
+        dvelocity/dt = force * 0.0015 - 0.0025 * cos(3 * position)
     
-    The gravity term is: -0.0025 * cos(3 * pos)
+    The conservative force term is: -0.0025 * cos(3 * pos)
     Therefore, the potential energy is the integral: 0.0025 * sin(3 * pos) / 3
     
     Args:
