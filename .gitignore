@@ -5,6 +5,7 @@
 youtube
 experiments/
 pendulum-cache/
+mountaincar-cache/
 runs/
 simple_pendulum_data/
 .venv/*

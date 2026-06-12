@@ -211,10 +211,8 @@ def main_two_phase(args):
 def main(args):
     """Main entry point - dispatches to single-phase or two-phase training"""
     if args.is_two_phase:
-        print('AAAAAAAAAAAAAAAAAAAAAAAAAAA')
         return main_two_phase(args)
     else:
-        print('AAAAAAAAAAAAAAAAAAAAAAAAAAA')
         return main_original(args)
 
 if __name__ == "__main__":
