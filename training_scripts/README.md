@@ -1,47 +1,73 @@
 # Training Scripts
 
-This directory contains all the training orchestration scripts for the stable dynamics project.
+Training orchestration scripts for the stable dynamics project.
 
-## Scripts Overview
+## Mountain Car
 
-### Main Orchestration Scripts
-- `train_many` - Main training script with hyperparameter sweeps (PSD-REHU method)
-- `train_many_known` - Training with known energy function (ActualPendulumEnergy)
+### Key finding
 
-### Core Training Scripts
-- `train_pendulum_stable` - Core stable pendulum training 
-- `train_pendulum_stable_knownV` - Pendulum training with known V function
-- `train_pendulum_simple` - Simple pendulum training without stability constraints
+The true mechanical energy is **not** a valid Lyapunov function for controlled Mountain Car.
+The stability correction enforces V-decrease, but the car must *increase* energy to climb the hill and reach the goal.
+Using the true energy as V forces the model to predict energy-decreasing dynamics — the car gets stuck in the valley.
 
-### VAE Training Scripts
-- `train_vae_simple` - Simple VAE training
-- `train_vae_stable` - Stable VAE training with Lyapunov constraints
+A learned V (ICNN) avoids this: it finds a function whose shape is compatible with both the stability projection and the actual control task. Its gradients are also ~100-1000x larger than true energy gradients, keeping the `1/||∇V||²` correction well-conditioned.
 
-### Other
-- `train_lstm.py` - LSTM training script
+### Running the comparison
 
-## Usage
-
-Run scripts from the project root directory:
 ```bash
-# For pendulum training
-./training_scripts/train_many 1  # Train 2-segment pendulum
+./train_mountaincar_compare_all <experiment_id> [epochs] [learning_rate]
 
-# For VAE training  
-./training_scripts/train_vae_simple dataset_name
+# Example: 100 epochs, default LR
+./train_mountaincar_compare_all myexp 100 0.001
 ```
 
-## Path Structure
+This trains all four variants, evaluates them with a pre-trained SAC policy, and generates an HTML report in `mountaincar-cache/results/`.
 
-All scripts have been updated to reference the root directory correctly:
-- `../train.py` - Main training Python script
-- `../.colorize` - Output colorization utility
-- `../pendulum_error.py` - Error evaluation script
-- `../render_vae` - VAE rendering script
+### Scripts
 
-## Organization Benefits
+| Script | What it trains |
+|--------|---------------|
+| `train_mountaincar_baseline` | Unconstrained NN (no stability) |
+| `train_mountaincar_stable` | Stable dynamics with learned V (ICNN) |
+| `train_mountaincar_stable_perfectV` | Stable dynamics with true energy as V |
+| `train_mountaincar_stable_perfectV_scaled` | Same, with energy scaled 280x |
+| `train_mountaincar_compare_all` | Runs all four + generates comparison report |
 
-- Cleaner root directory
-- Logical grouping of training-related scripts
-- Easier to find and manage training workflows
-- Maintains all existing functionality
+### Evaluation
+
+Each script auto-runs `mountaincar_error.py` after training if a SAC policy exists at `mountaincar-cache/sac/`. Evaluation produces:
+- Open-loop rollout (replay ground-truth actions through the model)
+- Closed-loop rollout (SAC policy queries model states)
+- Goal-reached detection (position >= 0.45)
+- Phase-space and trajectory plots
+
+### Prerequisites
+
+A pre-trained SAC policy at `mountaincar-cache/sac/MountainCarContinuous-v0_1/MountainCarContinuous-v0.zip`. Train one with `stable-baselines3` / `rl-zoo3` on `MountainCarContinuous-v0`.
+
+---
+
+## Pendulum
+
+### Scripts
+
+| Script | What it trains |
+|--------|---------------|
+| `train_many` | Hyperparameter sweeps (PSD-REHU) |
+| `train_many_known` | With known energy function |
+| `train_many_noisyV` | With noisy energy function |
+| `train_pendulum_stable` | Core stable pendulum training |
+| `train_pendulum_stable_knownV` | With known V |
+| `train_pendulum_stable_twophase` | Two-phase (freeze V, then joint) |
+| `train_pendulum_simple` | Unconstrained baseline |
+| `train_one_stable` | Single stable run |
+| `train_one_stable_known` | Single run with known energy |
+| `train_one_stable_noisy` | Single run with noisy V |
+| `train_one_stable_fullRandom` | Single run with random V |
+| `train_one_stable_twophase` | Single two-phase run |
+
+---
+
+## Conventions
+
+All scripts are run from this directory. They reference `../train.py` and `../.colorize` via relative paths. Outputs go to `experiments/<name>/` and logs to `runs/`.
