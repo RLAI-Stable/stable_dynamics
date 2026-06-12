@@ -11,8 +11,69 @@ from pathlib import Path
 from datetime import datetime
 from util import DynamicLoad, latest_file, setup_logging, to_variable
 import json
+import matplotlib.pyplot as plt
 
 logger = setup_logging(os.path.basename(__file__))
+
+
+def plot_evaluation(gt, pred_open, pred_closed, uuid, output_dir):
+    """Generate trajectory visualization after evaluation"""
+    fig, axes = plt.subplots(2, 2, figsize=(12, 9))
+    
+    def mountain_height(x):
+        return np.sin(3 * x)
+    
+    has_closed = pred_closed is not None
+    
+    # Phase space
+    ax = axes[0, 0]
+    ax.plot(gt[:, 0, 0], gt[:, 0, 1], 'k-', lw=2, label='Ground Truth')
+    ax.plot(pred_open[:, 0, 0], pred_open[:, 0, 1], 'b-', lw=1.5, alpha=0.7, label='Open-loop')
+    if has_closed:
+        ax.plot(pred_closed[:, 0, 0], pred_closed[:, 0, 1], 'g-', lw=1.5, alpha=0.7, label='Closed-loop')
+    ax.axvline(x=0.45, color='green', ls='--', alpha=0.5)
+    ax.set_xlabel('Position'); ax.set_ylabel('Velocity')
+    ax.set_title('Phase Space'); ax.legend(); ax.grid(True, alpha=0.3)
+    
+    # Position over time
+    ax = axes[0, 1]
+    ax.plot(gt[:, 0, 0], 'k-', lw=2, label='Ground Truth')
+    ax.plot(pred_open[:, 0, 0], 'b-', lw=1.5, alpha=0.7, label='Open-loop')
+    if has_closed:
+        ax.plot(pred_closed[:, 0, 0], 'g-', lw=1.5, alpha=0.7, label='Closed-loop')
+    ax.axhline(y=0.45, color='green', ls='--', alpha=0.5)
+    ax.set_xlabel('Step'); ax.set_ylabel('Position')
+    ax.set_title('Position over Time'); ax.legend(); ax.grid(True, alpha=0.3)
+    
+    # Terrain with final positions
+    ax = axes[1, 0]
+    x_terrain = np.linspace(-1.2, 0.6, 200)
+    ax.plot(x_terrain, mountain_height(x_terrain), 'k-', lw=2)
+    ax.fill_between(x_terrain, mountain_height(x_terrain), -1.5, alpha=0.3, color='brown')
+    ax.scatter(gt[-1, 0, 0], mountain_height(gt[-1, 0, 0]), c='black', s=150, marker='s', label='GT', zorder=5)
+    ax.scatter(pred_open[-1, 0, 0], mountain_height(pred_open[-1, 0, 0]), c='blue', s=150, marker='o', label='Open', zorder=5)
+    if has_closed:
+        ax.scatter(pred_closed[-1, 0, 0], mountain_height(pred_closed[-1, 0, 0]), c='green', s=150, marker='^', label='Closed', zorder=5)
+    ax.axvline(x=0.45, color='green', ls='--', alpha=0.5)
+    ax.set_xlabel('Position'); ax.set_ylabel('Height')
+    ax.set_title('Final Positions'); ax.legend(); ax.set_xlim(-1.3, 0.7)
+    
+    # Velocity over time
+    ax = axes[1, 1]
+    ax.plot(gt[:, 0, 1], 'k-', lw=2, label='Ground Truth')
+    ax.plot(pred_open[:, 0, 1], 'b-', lw=1.5, alpha=0.7, label='Open-loop')
+    if has_closed:
+        ax.plot(pred_closed[:, 0, 1], 'g-', lw=1.5, alpha=0.7, label='Closed-loop')
+    ax.set_xlabel('Step'); ax.set_ylabel('Velocity')
+    ax.set_title('Velocity over Time'); ax.legend(); ax.grid(True, alpha=0.3)
+    
+    plt.suptitle(f'Evaluation: {uuid}', fontsize=14, fontweight='bold')
+    plt.tight_layout()
+    
+    plot_path = output_dir / f'plot-{uuid}.png'
+    plt.savefig(plot_path, dpi=150, bbox_inches='tight')
+    plt.close()
+    logger.info(f"Saved plot to {plot_path}")
 
 def load_policy(policy_path):
     """Load RL policy from stable-baselines3"""
@@ -52,7 +113,7 @@ def main(args):
     results_dir = Path("mountaincar-cache") / "results"
     results_dir.mkdir(exist_ok=True)
     
-    predictions_path = results_dir / f"prediction-{dt_string}-{uuid}.npy"
+    predictions_path = results_dir / f"prediction-open-{dt_string}-{uuid}.npy"
     results_json_path = results_dir / f"results-{dt_string}-{uuid}.json"
 
     if not cache_path.exists() or (policy is not None and args.regenerate_cache):
@@ -226,18 +287,38 @@ def main(args):
     print("\n" + "="*70)
     print("EVALUATION RESULTS")
     print("="*70)
+    
+    # Check if goal was reached (pos >= 0.45)
+    goal = 0.45
+    def steps_to_goal(traj):
+        for i in range(len(traj)):
+            if traj[i, 0, 0] >= goal:
+                return i
+        return None
+    
+    gt_steps = steps_to_goal(X_phy)
+    open_steps = steps_to_goal(X_pred_open)
+    
     print(f"\nOPEN-LOOP (fixed actions from ground truth):")
     print(f"  Cumulative error: {results['open_loop']['cumulative_error']:.6f}")
     print(f"  Mean error/step:  {results['open_loop']['mean_error']:.6f}")
     print(f"  Final pos error:  {results['open_loop']['final_pos_error']:.6f}")
     print(f"  Final vel error:  {results['open_loop']['final_vel_error']:.6f}")
+    print(f"  Goal reached:     {'YES at step ' + str(open_steps) if open_steps else 'NO'} (GT: step {gt_steps})")
+    
+    results['open_loop']['goal_reached'] = open_steps is not None
+    results['open_loop']['steps_to_goal'] = open_steps
     
     if 'closed_loop' in results:
+        closed_steps = steps_to_goal(X_pred_closed)
         print(f"\nCLOSED-LOOP (policy queries model states):")
         print(f"  Cumulative error: {results['closed_loop']['cumulative_error']:.6f}")
         print(f"  Mean error/step:  {results['closed_loop']['mean_error']:.6f}")
         print(f"  Final pos error:  {results['closed_loop']['final_pos_error']:.6f}")
         print(f"  Final vel error:  {results['closed_loop']['final_vel_error']:.6f}")
+        print(f"  Goal reached:     {'YES at step ' + str(closed_steps) if closed_steps else 'NO'} (GT: step {gt_steps})")
+        results['closed_loop']['goal_reached'] = closed_steps is not None
+        results['closed_loop']['steps_to_goal'] = closed_steps
     
     print("="*70)
 
@@ -248,6 +329,10 @@ def main(args):
     
     logger.info(f"Saved open-loop predictions to {predictions_path}")
     logger.info(f"Saved results to {results_json_path}")
+    
+    # Generate visualization
+    X_pred_closed_plot = X_pred_closed if 'closed_loop' in results else None
+    plot_evaluation(X_phy, X_pred_open, X_pred_closed_plot, uuid, results_dir)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Test Mountain Car model rollout accuracy')
@@ -255,7 +340,7 @@ if __name__ == "__main__":
     parser.add_argument('model', type=DynamicLoad("models"), help='model to test')
     parser.add_argument('weight', type=str, help='path to model weights')
     parser.add_argument('steps', type=int, help='number of rollout steps')
-    parser.add_argument('--timestep', type=float, default=0.01, help='integration timestep')
+    parser.add_argument('--timestep', type=float, default=1.0, help='integration timestep (1.0 matches Gymnasium)')
     parser.add_argument('--number', type=int, default=10, help='number of trajectories')
     parser.add_argument('--uuid', type=str, default='default', help='unique identifier for this run')
     parser.add_argument('--policy', type=str, default=None, help='path to RL policy (stable-baselines3)')

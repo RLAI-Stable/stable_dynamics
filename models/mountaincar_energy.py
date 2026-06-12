@@ -55,6 +55,15 @@ def mountaincar_energy_torch(state):
     return KE + PE
 
 
+# Scale factor to match learned ICNN gradient magnitudes (~280x larger than raw energy gradients)
+MOUNTAINCAR_ENERGY_SCALE = 280.0
+
+
+def mountaincar_energy_scaled_torch(state):
+    """Scaled version of Mountain Car energy so that ||∇V|| ≈ ||∇V_ICNN||."""
+    return MOUNTAINCAR_ENERGY_SCALE * mountaincar_energy_torch(state)
+
+
 def mountaincar_energy_gradient_numpy(pos, vel):
     """
     Gradient of true energy: [∂E/∂pos, ∂E/∂vel]

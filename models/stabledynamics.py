@@ -154,6 +154,23 @@ class MakePSD(nn.Module):
         quadratic_under = self.eps*(x**2).sum(1,keepdim=True)
         return smoothed_output + quadratic_under # TODO: add bias
 
+class ConvexQuadratic(nn.Module):
+    """Convex quadratic function: V(x) = x^T Q x + b^T x + c where Q is PSD"""
+    def __init__(self, input_dim):
+        super().__init__()
+        # Cholesky factor L such that Q = L^T L (ensures positive definite)
+        self.L = nn.Parameter(torch.randn(input_dim, input_dim) * 0.1)
+        self.b = nn.Parameter(torch.zeros(input_dim))
+        self.c = nn.Parameter(torch.zeros(1))
+    
+    def forward(self, x):
+        # Q = L^T L
+        Q = self.L.T @ self.L
+        # V(x) = x^T Q x + b^T x + c
+        quadratic = (x @ Q * x).sum(dim=1, keepdim=True)
+        linear = (x @ self.b).unsqueeze(1)
+        return quadratic + linear + self.c
+
 class PosDefICNN(nn.Module):
     def __init__(self, layer_sizes, eps=0.1, negative_slope=0.05):
         super().__init__()
@@ -268,11 +285,17 @@ def configure(props):
                     nn.Linear(lsd, ph_dim,), nn.ReLU(),
                     nn.Linear(ph_dim, ph_dim), nn.ReLU(),
                     nn.Linear(ph_dim, 1))
+        elif props["projfn"] == "ConvexQuadratic":
+            V = ConvexQuadratic(lsd)
+            logger.info(f"Using ConvexQuadratic with input_dim={lsd}")
         elif props["projfn"] == "ActualPendulumEnergy":
             V = pendulum_energy.pendulum_energy(n=pendulum_n)
         elif props["projfn"] == "ActualMountainCarEnergy":
             V = mountaincar_energy.mountaincar_energy()
             logger.info("Using ActualMountainCarEnergy as V function")
+        elif props["projfn"] == "ActualMountainCarEnergyScaled":
+            V = mountaincar_energy.mountaincar_energy_scaled_torch
+            logger.info(f"Using ActualMountainCarEnergyScaled (scale={mountaincar_energy.MOUNTAINCAR_ENERGY_SCALE}) as V function")
         elif props["projfn"] == "NoisyActualPendulumEnergy":
             # Get noise parameters from props
             noise_std = float(props.get("noise_std", 5000.0))
