@@ -34,3 +34,16 @@ echo "  Output: $OUTDIR"
     "mountaincar" \
     "$MODEL" \
     "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee "$OUTDIR/progress.txt"
+
+# Run evaluation if SAC policy exists
+POLICY="../mountaincar-cache/sac/MountainCarContinuous-v0_1/MountainCarContinuous-v0.zip"
+if [ -f "$POLICY" ]; then
+    echo ""
+    echo "Running evaluation..."
+    CHECKPOINT=$(printf "$OUTDIR/checkpoint_%05d.pth" $EPOCHS)
+    cd ..
+    python mountaincar_error.py mountaincar "$MODEL" \
+        "training_scripts/$CHECKPOINT" 150 \
+        --policy "mountaincar-cache/sac/MountainCarContinuous-v0_1/MountainCarContinuous-v0.zip" \
+        --uuid "baseline-${EXP_ID}"
+fi

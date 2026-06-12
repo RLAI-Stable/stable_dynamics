@@ -1,0 +1,50 @@
+#!/bin/bash
+# ABOUTME: Training script for stable dynamics with SCALED PERFECT energy function (sanity check)
+# ABOUTME: Uses ActualMountainCarEnergyScaled to test if dynamics learning works when V is correct
+
+set -e
+
+EXP_ID="${1:-perfectV}"
+ALPHA="${2:-0.0}"
+LR="${3:-0.001}"
+EPOCHS="${4:-50}"
+
+LSD=3  # State + action dimension (position, velocity, force)
+
+# Stable dynamics model with TRUE Mountain Car energy function
+OUTDIR="experiments/mountaincar-${EXP_ID}/stable_perfectV_scaled"
+MODEL="stabledynamics[latent_space_dim=$LSD,a=$ALPHA,projfn=ActualMountainCarEnergyScaled,projfn_eps=0.01,hp=64,h=64,mode=standard_v]"
+
+mkdir -p "$OUTDIR"
+echo $MODEL > "$OUTDIR/model"
+
+echo "Training stable dynamics with SCALED PERFECT V on Mountain Car..."
+echo "  Experiment: $EXP_ID"
+echo "  Alpha (stability): $ALPHA"
+echo "  Learning rate: $LR"
+echo "  Epochs: $EPOCHS"
+echo "  Output: $OUTDIR"
+echo "  V function: ActualMountainCarEnergyScaled (ground truth, scaled)"
+
+../.colorize ../train.py \
+    --log-to "runs/$OUTDIR" \
+    --batch-size 128 \
+    --learning-rate "$LR" \
+    --epochs "$EPOCHS" \
+    --test-with "mountaincar[test]" \
+    "mountaincar" \
+    "$MODEL" \
+    "$OUTDIR/checkpoint_{epoch:0>5}.pth" | tee "$OUTDIR/progress.txt"
+
+# Run evaluation if SAC policy exists
+POLICY="../mountaincar-cache/sac/MountainCarContinuous-v0_1/MountainCarContinuous-v0.zip"
+if [ -f "$POLICY" ]; then
+    echo ""
+    echo "Running evaluation..."
+    CHECKPOINT=$(printf "$OUTDIR/checkpoint_%05d.pth" $EPOCHS)
+    cd ..
+    python mountaincar_error.py mountaincar "$MODEL" \
+        "training_scripts/$CHECKPOINT" 150 \
+        --policy "mountaincar-cache/sac/MountainCarContinuous-v0_1/MountainCarContinuous-v0.zip" \
+        --uuid "perfect_v_scaled-${EXP_ID}"
+fi

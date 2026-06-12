@@ -1,0 +1,55 @@
+#!/bin/bash
+# ABOUTME: Run full Mountain Car comparison experiment
+# ABOUTME: Trains baseline, learned V, and perfect V models, then compares results
+
+set -e
+
+EXP_ID="${1:-comparison}"
+EPOCHS="${2:-100}"
+LR="${3:-0.001}"
+
+echo "=============================================="
+echo "Mountain Car Comparison Experiment"
+echo "=============================================="
+echo "  Experiment ID: $EXP_ID"
+echo "  Epochs: $EPOCHS"
+echo "  Learning rate: $LR"
+echo "=============================================="
+echo ""
+
+cd "$(dirname "$0")"
+
+# Clear cache to ensure fresh ground truth
+rm -f ../mountaincar-cache/mc-physics-rollout.npy ../mountaincar-cache/mc-physics-actions.npy
+
+echo ">>> Training Baseline..."
+./train_mountaincar_baseline "$EXP_ID" "$LR" "$EPOCHS"
+echo ""
+
+echo ">>> Training Stable (Learned V)..."
+./train_mountaincar_stable "$EXP_ID" 0.0 "$LR" "$EPOCHS"
+echo ""
+
+echo ">>> Training Stable (Perfect V)..."
+./train_mountaincar_stable_perfectV "$EXP_ID" 0.0 "$LR" "$EPOCHS"
+echo ""
+
+echo ">>> Training Stable (Perfect V Scaled)..."
+./train_mountaincar_stable_perfectV_scaled "$EXP_ID" 0.0 "$LR" "$EPOCHS"
+echo ""
+
+# Generate report with comparison plot and embedded images
+echo ">>> Generating report..."
+cd ..
+FULL_CMD="./train_mountaincar_compare_all $EXP_ID $EPOCHS $LR"
+python generate_report.py "$EXP_ID" --epochs "$EPOCHS" --lr "$LR" --command "$FULL_CMD"
+
+REPORT_PATH=$(ls -t mountaincar-cache/results/report-${EXP_ID}-*.html 2>/dev/null | head -1)
+echo ""
+echo "=============================================="
+echo "COMPARISON COMPLETE"
+echo "=============================================="
+echo ""
+echo "Report: ${REPORT_PATH}"
+echo ""
+open "$REPORT_PATH" 2>/dev/null || echo "Open ${REPORT_PATH} in a browser to view."
